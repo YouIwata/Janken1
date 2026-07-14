@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>リッチなじゃんけんアプリ</title>
+    <meta name="theme-color" content="#FF6B6B">
+    <link rel="manifest" id="manifest-link">
+    <link rel="apple-touch-icon" href="data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23FF6B6B' rx='20'/%3E%3Ctext x='50%' y='50%' font-size='60' text-anchor='middle' dominant-baseline='central'%3E✊%3C/text%3E%3C/svg%3E">
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;900&display=swap" rel="stylesheet">
     <!-- 効果音のためにTone.jsを読み込む -->
@@ -288,58 +291,186 @@
         </div>
     </div>
 
+    <!-- 変更点: hidden クラスを削除して最初から表示する -->
+    <button id="installBtn" class="fixed bottom-6 right-6 bg-primary text-white font-bold py-3 px-5 rounded-full shadow-lg hover:bg-red-500 transition-all z-50 transform hover:scale-105 active:scale-95 flex items-center space-x-2">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+        <span>アプリをインストール</span>
+    </button>
+
+    <!-- 追加: ブラウザのプロンプトが出ない環境用の案内モーダル -->
+    <div id="messageModal" class="hidden fixed inset-0 z-[100] flex items-center justify-center bg-black bg-opacity-50 transition-opacity">
+        <div class="bg-white rounded-2xl p-6 max-w-sm w-full mx-4 shadow-2xl transform scale-95 transition-transform" id="modalContent">
+            <h3 id="modalTitle" class="text-xl font-bold text-gray-800 mb-2"></h3>
+            <p id="modalBody" class="text-sm text-gray-600 mb-6 leading-relaxed"></p>
+            <button onclick="closeModal()" class="w-full bg-primary text-white font-bold py-3 rounded-xl hover:bg-red-500 transition-colors focus:outline-none">
+                閉じる
+            </button>
+        </div>
+    </div>
+
     <script>
+        function showModal(title, message) {
+            const modal = document.getElementById('messageModal');
+            const content = document.getElementById('modalContent');
+            document.getElementById('modalTitle').textContent = title;
+            document.getElementById('modalBody').textContent = message;
+            
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                content.classList.remove('scale-95');
+                content.classList.add('scale-100');
+            }, 10);
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('messageModal');
+            const content = document.getElementById('modalContent');
+            
+            content.classList.remove('scale-100');
+            content.classList.add('scale-95');
+            setTimeout(() => {
+                modal.classList.add('hidden');
+            }, 200);
+        }
+
+        function initPWA() {
+            try {
+                // 1. 動的マニフェストの生成 (Blob URLを使用)
+                const manifest = {
+                    name: "Janken Battle Ultimate",
+                    short_name: "Janken",
+                    start_url: window.location.href.split('?')[0],
+                    display: "standalone",
+                    background_color: "#fdfbfb",
+                    theme_color: "#FF6B6B",
+                    description: "リッチでダイナミックなじゃんけんバトルアプリ",
+                    icons: [
+                        {
+                            src: "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23FF6B6B' rx='20'/%3E%3Ctext x='50%' y='50%' font-size='60' text-anchor='middle' dominant-baseline='central'%3E✊%3C/text%3E%3C/svg%3E",
+                            sizes: "192x192 512x512",
+                            type: "image/svg+xml",
+                            purpose: "any maskable"
+                        }
+                    ]
+                };
+                const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+                document.getElementById('manifest-link').href = URL.createObjectURL(manifestBlob);
+
+                // 2. Service Workerの動的生成と登録 (PWAの必須要件)
+                if ('serviceWorker' in navigator) {
+                    const swCode = `
+                        self.addEventListener('install', (e) => { self.skipWaiting(); });
+                        self.addEventListener('activate', (e) => { self.clients.claim(); });
+                        self.addEventListener('fetch', (e) => {
+                            e.respondWith(fetch(e.request).catch(() => new Response('Offline mode')));
+                        });
+                    `;
+                    const swBlob = new Blob([swCode], { type: 'text/javascript' });
+                    const swUrl = URL.createObjectURL(swBlob);
+                    navigator.serviceWorker.register(swUrl).catch(err => console.log('SW registration skipped:', err));
+                }
+                
+                // 3. インストールプロンプトの制御
+                let deferredPrompt;
+                const installBtn = document.getElementById('installBtn');
+
+                window.addEventListener('beforeinstallprompt', (e) => {
+                    // デフォルトのプロンプト表示をキャンセル
+                    e.preventDefault();
+                    // 後でトリガーできるようにイベントを保存
+                    deferredPrompt = e;
+                });
+
+                installBtn.addEventListener('click', async () => {
+                    if (deferredPrompt) {
+                        // プロンプトを表示
+                        deferredPrompt.prompt();
+                        // ユーザーの応答を待つ
+                        const { outcome } = await deferredPrompt.userChoice;
+                        console.log(`User response to the install prompt: ${outcome}`);
+                        deferredPrompt = null;
+                        if(outcome === 'accepted') {
+                            installBtn.style.display = 'none';
+                        }
+                    } else {
+                        // プレビュー環境等でプロンプトがブロックされている場合のフォールバック
+                        showModal(
+                            'インストールのヒント', 
+                            'プレビュー環境のため自動インストールがブロックされています。お使いのブラウザのメニュー（共有ボタンや設定メニューなど）から「ホーム画面に追加」または「アプリをインストール」を選択してください。'
+                        );
+                    }
+                });
+
+                window.addEventListener('appinstalled', () => {
+                    installBtn.style.display = 'none';
+                    console.log('PWA was installed successfully!');
+                });
+            } catch (error) {
+                console.warn("PWA initialization skipped due to environment constraints:", error);
+            }
+        }
+        
+        // ページ読み込み時にPWA関連を初期化
+        initPWA();
+
         // サウンドマネージャー (Tone.js)
         const Sound = {
             synth: null,
             memSynth: null,
             ready: false,
             
-            init() {
+            async init() {
                 if (this.ready) return;
-                // ブラウザの自動再生ポリシー対応のため、最初のインタラクションで初期化
-                this.synth = new Tone.PolySynth(Tone.Synth).toDestination();
-                this.memSynth = new Tone.MembraneSynth().toDestination();
-                
-                // 音量調整
-                this.synth.volume.value = -10;
-                this.memSynth.volume.value = -15;
-                
-                this.ready = true;
-                Tone.start();
+                try {
+                    // ブラウザの自動再生ポリシー対応のため、最初のインタラクションで初期化
+                    await Tone.start();
+                    this.synth = new Tone.PolySynth(Tone.Synth).toDestination();
+                    this.memSynth = new Tone.MembraneSynth().toDestination();
+                    
+                    // 音量調整
+                    this.synth.volume.value = -10;
+                    this.memSynth.volume.value = -15;
+                    
+                    this.ready = true;
+                } catch (e) {
+                    console.warn("Audio could not be initialized:", e);
+                }
             },
             
-            playClick() {
-                if (!this.ready) this.init();
-                this.memSynth.triggerAttackRelease("C2", "32n");
+            async playClick() {
+                if (!this.ready) await this.init();
+                if (this.ready) this.memSynth.triggerAttackRelease("C2", "32n");
             },
             
-            playJanken() {
-                if (!this.ready) this.init();
+            async playJanken() {
+                if (!this.ready) await this.init();
+                if (!this.ready) return;
                 // ポン、ポン、というリズム
                 const now = Tone.now();
                 this.synth.triggerAttackRelease("G4", "16n", now);
                 this.synth.triggerAttackRelease("C5", "16n", now + 0.3);
             },
             
-            playWin() {
-                if (!this.ready) this.init();
+            async playWin() {
+                if (!this.ready) await this.init();
+                if (!this.ready) return;
                 const now = Tone.now();
                 this.synth.triggerAttackRelease(["C4", "E4", "G4"], "8n", now);
                 this.synth.triggerAttackRelease(["E4", "G4", "C5"], "4n", now + 0.15);
             },
             
-            playLose() {
-                if (!this.ready) this.init();
+            async playLose() {
+                if (!this.ready) await this.init();
+                if (!this.ready) return;
                 const now = Tone.now();
                 this.synth.triggerAttackRelease("Eb4", "8n", now);
                 this.synth.triggerAttackRelease("D4", "8n", now + 0.2);
                 this.synth.triggerAttackRelease("Db4", "4n", now + 0.4);
             },
             
-            playDraw() {
-                if (!this.ready) this.init();
-                this.synth.triggerAttackRelease(["F4", "A4"], "4n");
+            async playDraw() {
+                if (!this.ready) await this.init();
+                if (this.ready) this.synth.triggerAttackRelease(["F4", "A4"], "4n");
             }
         };
 
@@ -373,9 +504,11 @@
             document.body.style.background = '';
         }
 
-        function play(playerHandIndex) {
-            // 音声初期化（初回のみ実行される）
-            Sound.init();
+        async function play(playerHandIndex) {
+            // 音声初期化（初回のみ実行され、完了を待つ）
+            if (!Sound.ready) {
+                await Sound.init();
+            }
             
             if (isPlaying) return;
             isPlaying = true;
